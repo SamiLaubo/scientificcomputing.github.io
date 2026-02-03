@@ -1,11 +1,15 @@
 # Create an installable package with CLI
+*See [Create an installable package](./python-packaging) for a basic git repo and package structure.*
 
-In this section we will cover how to easily make an installable Python package with executable clients (CLI). The package can then be used in two ways:  
-- As a normal python package `import package`  
-- From the command line as an executable, easily integrated into pipelines (Snakemake etc.)
+In this section we will cover how to make an installable Python package with a Command-Line Interface (CLI). The package can then be used in two ways:  
+- as a normal python package `import package`  
+- from the command line as an executable, easily integrated into pipelines (Snakemake etc.)
+
+This setup makes the code easily reusable for you and others without having to copy or modify scripts.
+
 
 ## Repository structure
-We recommend using the source layout. See [this chapter](https://py-pkgs.org/04-package-structure.html#the-source-layout) for justification. This means that from the root of your Github repository you should have a folder structure like
+The root structure of your repository would like this
 ```
 ├── .git
 ├── README.md
@@ -16,77 +20,130 @@ We recommend using the source layout. See [this chapter](https://py-pkgs.org/04-
         ├── __init__.py
         └── clients
             ├── __init__.py
-            └── 
+            └── example_client.py
+        └── example_script.py
 ```
-### `.git`
-The .git folder is covered in [Version control](./version_control)
+The package can be used as normal in python with `import name_of_package; name_of_package.example_script.func()`. `example_client.py` is a script which parses arguments from the command line and calls `func()` in `example_script.py`. An example of these files could be
+
+```python
+# example_script.py
+def add_numbers(a, b):
+    print(a+b)
+```
 
 
-### `README.md`
-This file should contain a description of your package. This could include installation instructions or simple use-cases. It is written in the [Markdown](https://www.markdownguide.org/).
+```python
+# example_client.py
+import argparse
+from name_of_package.example_script import add_numbers
 
-### `LICENSE`
-For other people to be able to use your software, it needs to have a license. For a list of available licenses see <https://spdx.org/licenses/>.
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--number1",
+        help="An integer number",
+        type=int,
+    )
+    parser.add_argument(
+        "--number2",
+        help="Another integer number",
+        type=int,
+    )
 
-(content:pyproject)=
+    args = parser.parse_args()
+
+    add_numbers(args.number1, args.number2)
+
+if __name__ == "__main__":
+    main()
+```
+
+
+
 ### `pyproject.toml`
-A [toml](https://toml.io/en/) (Tom's Obvious Minimal Language) file is a plain-text file, consisting of [tables](https://toml.io/en/v1.0.0#table)
-which are a selection of key-value pairs.
+The pyproject.toml file architects the package, including the executables.
 
 An example is
 ```toml
+[build-system] # Require setuptool version due to https://github.com/pypa/setuptools/issues/2938
+requires = ["setuptools>=61.0.0", "wheel"]
+
 [project]
-name = "catch_us"
-authors = [
-    {name = "Per Ulv", email = "per@acme.no"},
-    {name = "Bippe Stankelbein", email = "bippe@roadrunner.no"}
-    ]
-version = "x.y.z"
-requires-python = ">=3.8"
-
-# Short description
-description = "Meep Meep"
-
-# Path to README.md
+name = "package_name"
+version = "1.0.0.dev0"
+description = "Desription of package"
+authors = [{ name = "author", email = "author@mail.com" }]
+license = { file = "LICENSE" }
 readme = "README.md"
+dependencies = [ # List of dependecies in package
+    "numpy",
+    "nibabel"
+]
 
-# Path to license file
-license = {file = "LICENSE"}
+[tool.setuptools.packages.find]
+where = ["src"]
 
-# Direct dependencies
-dependencies = [
-    'acme',
-    'numpy'
+[project.scripts]
+name_of_package-add_numbers = "name_of_package.clients.example_client:main"
+
+[project.optional-dependencies]
+test = []
+dev = ["pdbpp", "ipython", "mypy", "ruff"]
+h5py = ["h5py"]
+docs = [
+    "jupyter-book<2.0.0",
+    "jupytext",
+    "ipykernel<7.0.0",     # Note: Remove once https://github.com/ipython/ipykernel/issues/1450 is in a release
+    "sphinx-codeautolink",
+]
+all = ["name_of_package[test,dev,docs]"]
+
+[tool.pytest.ini_options]
+addopts = ["--import-mode=importlib"]
+testpaths = ["tests"]
+
+[tool.mypy]
+ignore_missing_imports = true
+# Folders to exclude
+exclude = ["docs/", "build/"]
+# Folder to check with mypy
+files = ["src", "tests"]
+
+# Optional, add ruff for linting
+[tool.ruff]
+src = ["src", "tests", "docs"]
+line-length = 100
+indent-width = 4
+
+[tool.ruff.lint]
+select = [
+    "F",
+    "E",
+    "W",
+    "I001",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["name_of_package"]
+known-third-party = ["numpy", "pytest"]
+section-order = [
+    "future",
+    "standard-library",
+    "third-party",
+    "first-party",
+    "local-folder",
 ]
 ```
+Here `name_of_package-add_numbers = "name_of_package.clients.example_client:main"` will create an executable that calls the function called `main` function in the `example_client` file.
 
-#### Optional dependencies
-The core functionality of a package (its classes and functions) might not depend on many other packages.
-
-However, to be able to test the code, check for consistency and create coverage reports, one might meed additional dependencies.
-
-One can therefore specify a second table in the `pyproject.toml` file, called
-[project.optional-dependencies].
-This is treated as a sub-table of `project`.
-
-For instance, if you want to test your package with [pytest](https://docs.pytest.org/en/7.1.x/), you can add
-```toml
-[project.optional-dependencies]
-test = ["pytest"]
+To install the package locally in editable mode run `python3 -m pip install -e .` from the root of the git repo within your Python virtual environment. Exclude `-e` for a normal install. You can now use the CLI the terminal
 ```
-Then, when installing the package, you call `pip3 install .[test]` instead of `pip3 install .` to get the additional dependencies.
+name_of_package-add_numbers --number1=7 --number2=4
+```
+or from a python script
+```python
+import name_of_package
 
-#### Other tables
-For options related to coverage reports and code consistency, see the [Coverage](./python-coverage) and [Linting](./python-linting.md) section, respectively.
+name_of_package.example_script.add_numbers(7, 4)
+```
 
-
-## Publishing package to pypi
-
-<!-- Whenever you have a package that you want to share with others, you need a way to distribute it with others. Sharing your package through a repository at GitHub is one way, but most programming languages have their own way of distributing packages. For example `node` uses [npm](https://www.npmjs.com), `rust` uses [`crates.io`](https://crates.io) and `julia` uses [`Pkg`](https://docs.julialang.org/en/v1/stdlib/Pkg/) -->
-
-Python uses the [Python Packaging Index (PyPI)](https://pypi.org) where the process is to first build a wheel of your package and then upload this wheel to the index. You can do everything with a package called [`build`](https://github.com/pypa/build), and you can [automate the process using GitHub actions](https://packaging.python.org/en/latest/guides/publishing-package-distribution-releases-using-github-actions-ci-cd-workflows/).
-
-
-### Building multiple wheels using `cibuildwheel`
-
-If your package contains extensions written in another language than Python then you might need to build wheels for different platforms and architectures. In this case you can use a tool such as [`cibuildwheel`](https://cibuildwheel.readthedocs.io/en/stable/).
